@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation'
 import { BookOpen, Bookmark, ChevronLeft, ChevronRight, Download, Image as ImageIcon, LoaderCircle, MessageSquareText, Play, Settings2, Star, Trash2 } from 'lucide-react'
 import { PageShell } from '@/components/site-header'
 import { useNourStorage } from '@/lib/use-nour-storage'
-import { audioUrl, isAudioSaved, loadQuran, loadTafsir, removeAudio, saveAudio, savedAudioBlobUrl, type QSurah, type Reciter } from '@/lib/quran-data'
+import { audioUrl, downloadAudioFile, isAudioSaved, loadQuran, loadTafsir, removeAudio, saveAudio, savedAudioBlobUrl, type QSurah, type Reciter } from '@/lib/quran-data'
 import { shareVerseImage } from '@/lib/share-image'
 
 type QuranSettings = { fontSize: number; lineHeight: number; reciter: string; playbackRate: number }
@@ -19,10 +19,13 @@ const reciters: Reciter[] & { label: string }[] = [
   { value: 'yasser_ad-dussary', label: 'ياسر الدوسري', source: 'quranicaudio' },
   { value: 'minshawi', label: 'محمد صديق المنشاوي', source: 'mp3quran' },
   { value: 'husr', label: 'محمود خليل الحصري', source: 'mp3quran' },
+  { value: 'maher_al_muaiqly', label: 'ماهر المعيقلي', source: 'mp3quran', audioBaseUrl: 'https://cdn.mp3quran.net/audio/maher-muaiqly/r1/' },
+  { value: 'khalid_al_jalil', label: 'خالد الجليل', source: 'mp3quran', audioBaseUrl: 'https://cdn.mp3quran.net/audio/khalid-jalil/r1/' },
 ] as (Reciter & { label: string })[]
 const BASMALA = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ'
 const toIndic = (n: number) => String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)])
 const normAr = (t: string) => t.replace(/[\u064B-\u065F\u0670\u0640\u06D6-\u06ED]/g, '').replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647').replace(/\u0649/g, '\u064A')
+const audioFilenamePart = (t: string) => t.replace(/[\u064B-\u065F\u0670\u0640\u06D6-\u06ED]/g, '').replace(/ٱ/g, 'ا').replace(/[<>:"/\\|?*]/g, ' ').replace(/\s+/g, ' ').trim()
 const btn = 'inline-flex items-center gap-2 rounded-full border border-[#a5823d] px-4 py-2 text-sm font-bold text-[#557165] disabled:opacity-50'
 
 function Reader() {
@@ -41,6 +44,8 @@ function Reader() {
   const [audioSrc, setAudioSrc] = useState('')
   const [saved, setSaved] = useState(false)
   const [dl, setDl] = useState<number | null>(null)
+  const [savingFile, setSavingFile] = useState(false)
+  const [fileError, setFileError] = useState('')
   const [msg, setMsg] = useState('')
   const [jump, setJump] = useState('')
   const [showIndex, setShowIndex] = useState(false)
@@ -115,6 +120,18 @@ function Reader() {
     try { await saveAudio(url, setDl); setSaved(true); setMsg('تم حفظ السورة للاستماع بدون إنترنت') } catch { setMsg('تعذر التحميل، تأكد من الاتصال وحاول مرة أخرى') }
     setDl(null)
   }
+  const saveFile = async () => {
+    if (!mainSurah || !url || savingFile) return
+    const surahName = audioFilenamePart(mainSurah.name).replace(/^سورة\s+/, '')
+    setSavingFile(true); setFileError('')
+    try {
+      await downloadAudioFile(url, `${surahName} - ${audioFilenamePart(reciter.label)}.mp3`)
+    } catch {
+      setFileError('تعذر تنزيل ملف MP3، تأكد من الاتصال وحاول مرة أخرى')
+    } finally {
+      setSavingFile(false)
+    }
+  }
   const openTafsir = async () => {
     setShowTafsir((v) => !v)
     if (!tafsir) { try { setTafsir(await loadTafsir()) } catch { setMsg('التفسير غير متاح الآن') } }
@@ -183,10 +200,12 @@ function Reader() {
         <div className="flex flex-wrap justify-center gap-2">
           <button onClick={play} className={btn}><Play className="size-4" aria-hidden="true" />استماع للسورة</button>
           {saved ? <button onClick={async () => { await removeAudio(url); setSaved(false); setMsg('تم حذف التلاوة المحفوظة') }} className={btn}><Trash2 className="size-4" aria-hidden="true" />حذف المحفوظ</button> : <button onClick={download} disabled={dl !== null} className={btn}><Download className="size-4" aria-hidden="true" />{dl !== null ? `جاري التحميل ${Math.round(dl * 100)}%` : 'تحميل بدون إنترنت'}</button>}
+          <button onClick={saveFile} disabled={!url || savingFile} className={btn}><Download className="size-4" aria-hidden="true" />{savingFile ? 'جاري تجهيز الملف...' : 'تنزيل ملف MP3'}</button>
         </div>
         <button onClick={() => go(page + 1)} disabled={page >= 604} className="rounded-full border border-[#d8b66c] p-3 disabled:opacity-40" aria-label="الصفحة التالية"><ChevronLeft aria-hidden="true" /></button>
       </div>
       {msg && <p className="mt-3 text-center text-sm text-[#557165]" role="status">{msg}</p>}
+      {fileError && <p className="mt-3 text-center text-sm text-red-700" role="status">{fileError}</p>}
       {audioSrc && <audio ref={audioRef} className="mx-auto mt-4 w-full max-w-2xl" controls autoPlay src={audioSrc}>متصفحك لا يدعم تشغيل الصوت.</audio>}
       <p className="mt-4 text-center text-xs text-[#718878]"><BookOpen className="mr-1 inline size-3" aria-hidden="true" />اسحب يمينًا أو يسارًا لتقليب الصفحات. المصحف والتفسير يعملان بدون إنترنت.</p>
     </main>
