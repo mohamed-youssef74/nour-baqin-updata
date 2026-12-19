@@ -22,10 +22,11 @@ export function loadQuran(): Promise<QSurah[]> {
 
 export const AUDIO_CACHE = 'nour-audio-v1'
 
-export type Reciter = { value: string; label: string; source: 'quranicaudio' | 'mp3quran' }
+export type Reciter = { value: string; label: string; source: 'quranicaudio' | 'mp3quran'; audioBaseUrl?: string }
 
 export function audioUrl(reciter: Reciter, surah: number) {
   const file = String(surah).padStart(3, '0')
+  if (reciter.audioBaseUrl) return `${reciter.audioBaseUrl}${file}.mp3`
   return reciter.source === 'mp3quran'
     ? `https://server8.mp3quran.net/${reciter.value}/${file}.mp3`
     : `https://download.quranicaudio.com/quran/${reciter.value}/${file}.mp3`
@@ -51,6 +52,24 @@ export async function saveAudio(url: string, onProgress?: (p: number) => void) {
   const blob = new Blob(chunks as BlobPart[], { type: 'audio/mpeg' })
   await (await caches.open(AUDIO_CACHE)).put(url, new Response(blob, { headers: { 'Content-Type': 'audio/mpeg' } }))
 }
+export async function downloadAudioFile(url: string, filename: string) {
+  const cached = typeof caches === 'undefined' ? undefined : await caches.open(AUDIO_CACHE).then((cache) => cache.match(url)).catch(() => undefined)
+  const res = cached ?? await fetch(url, { mode: 'cors' })
+  if (!res.ok) throw new Error('download failed')
+  const blob = await res.blob()
+  if (!blob.size) throw new Error('empty download')
+
+  const objectUrl = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = objectUrl
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  // Give the browser time to hand the blob to its download manager.
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000)
+}
+
 export async function removeAudio(url: string) {
   await (await caches.open(AUDIO_CACHE)).delete(url)
 }
