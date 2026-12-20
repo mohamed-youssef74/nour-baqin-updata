@@ -51,6 +51,7 @@ self.addEventListener('fetch', (event) => {
     return
   }
   if (url.origin !== self.location.origin) return // audio and other cross-origin: not intercepted
+  if (url.pathname === '/api/audio/download') return // keep file downloads streaming, not in the app cache
   if (req.headers.has('range')) return
   if (url.pathname === '/quran.json' || url.pathname === '/3-tafsir-data.json' || url.pathname.startsWith('/_next/static/')) {
     event.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => { if (res.ok) { const c = res.clone(); caches.open(RUNTIME).then((ca) => ca.put(req, c)) } return res })))
