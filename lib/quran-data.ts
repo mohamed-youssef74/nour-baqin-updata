@@ -24,12 +24,44 @@ export const AUDIO_CACHE = 'nour-audio-v1'
 
 export type Reciter = { value: string; label: string; source: 'quranicaudio' | 'mp3quran'; audioBaseUrl?: string }
 
+export const reciters: Reciter[] = [
+  { value: 'mishaari_raashid_al_3afaasee', label: 'مشاري راشد العفاسي', source: 'quranicaudio' },
+  { value: 'abdul_basit_murattal', label: 'عبد الباسط عبد الصمد', source: 'quranicaudio' },
+  { value: 'yasser_ad-dussary', label: 'ياسر الدوسري', source: 'quranicaudio' },
+  { value: 'minshawi', label: 'محمد صديق المنشاوي', source: 'mp3quran' },
+  { value: 'husr', label: 'محمود خليل الحصري', source: 'mp3quran' },
+  { value: 'maher_al_muaiqly', label: 'ماهر المعيقلي', source: 'mp3quran', audioBaseUrl: 'https://cdn.mp3quran.net/audio/maher-muaiqly/r1/' },
+  { value: 'khalid_al_jalil', label: 'خالد الجليل', source: 'mp3quran', audioBaseUrl: 'https://cdn.mp3quran.net/audio/khalid-jalil/r1/' },
+]
+
+const audioFilenamePart = (text: string) => text.replace(/[\u064B-\u065F\u0670\u0640\u06D6-\u06ED]/g, '').replace(/ٱ/g, 'ا').replace(/[<>:"/\\|?*]/g, ' ').replace(/\s+/g, ' ').trim()
+
+export function audioFilename(surah: string, reciter: string) {
+  return `${audioFilenamePart(surah).replace(/^سورة\s+/, '')} - ${audioFilenamePart(reciter)}.mp3`
+}
+
+export function isAudioMime(type: string | null) {
+  return /^(audio\/(mpeg|mp3)|application\/octet-stream)(?:\s*;|$)/i.test(type || '')
+}
+
 export function audioUrl(reciter: Reciter, surah: number) {
   const file = String(surah).padStart(3, '0')
   if (reciter.audioBaseUrl) return `${reciter.audioBaseUrl}${file}.mp3`
   return reciter.source === 'mp3quran'
     ? `https://server8.mp3quran.net/${reciter.value}/${file}.mp3`
     : `https://download.quranicaudio.com/quran/${reciter.value}/${file}.mp3`
+}
+
+export function directAudioDownloadUrl(reciter: Reciter, surah: number) {
+  const paths: Record<string, string> = {
+    minshawi: 'muhammad-minshawi',
+    husr: 'mahmoud-husary',
+    maher_al_muaiqly: 'maher-muaiqly',
+    khalid_al_jalil: 'khalid-jalil',
+  }
+  const path = paths[reciter.value]
+  if (reciter.source !== 'mp3quran' || !path) return null
+  return `https://cdn.mp3quran.net/download/audio/${path}/r1/${String(surah).padStart(3, '0')}.mp3`
 }
 
 export async function isAudioSaved(url: string) {
@@ -52,22 +84,27 @@ export async function saveAudio(url: string, onProgress?: (p: number) => void) {
   const blob = new Blob(chunks as BlobPart[], { type: 'audio/mpeg' })
   await (await caches.open(AUDIO_CACHE)).put(url, new Response(blob, { headers: { 'Content-Type': 'audio/mpeg' } }))
 }
-export async function downloadAudioFile(url: string, filename: string) {
-  const cached = typeof caches === 'undefined' ? undefined : await caches.open(AUDIO_CACHE).then((cache) => cache.match(url)).catch(() => undefined)
-  const res = cached ?? await fetch(url, { mode: 'cors' })
-  if (!res.ok) throw new Error('download failed')
-  const blob = await res.blob()
-  if (!blob.size) throw new Error('empty download')
+export async function downloadAudioFile(url: string, filename: string, reciter: string, surah: number) {
+  // Use the saved copy when offline; online, let the browser stream directly to its download manager.
+  if (!navigator.onLine) {
+    const objectUrl = await savedAudioBlobUrl(url)
+    if (!objectUrl) throw new Error('audio not saved for offline use')
+    clickDownload(objectUrl, filename)
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000)
+    return
+  }
+  const query = new URLSearchParams({ reciter, surah: String(surah) })
+  clickDownload(`/api/audio/download?${query}`, filename)
+}
 
-  const objectUrl = URL.createObjectURL(blob)
+function clickDownload(href: string, filename: string) {
   const link = document.createElement('a')
-  link.href = objectUrl
+  link.href = href
   link.download = filename
+  link.hidden = true
   document.body.appendChild(link)
   link.click()
   link.remove()
-  // Give the browser time to hand the blob to its download manager.
-  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000)
 }
 
 export async function removeAudio(url: string) {
