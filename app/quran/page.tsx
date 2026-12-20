@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation'
 import { BookOpen, Bookmark, ChevronLeft, ChevronRight, Download, Image as ImageIcon, LoaderCircle, MessageSquareText, Play, Settings2, Star, Trash2 } from 'lucide-react'
 import { PageShell } from '@/components/site-header'
 import { useNourStorage } from '@/lib/use-nour-storage'
-import { audioUrl, downloadAudioFile, isAudioSaved, loadQuran, loadTafsir, removeAudio, saveAudio, savedAudioBlobUrl, type QSurah, type Reciter } from '@/lib/quran-data'
+import { audioFilename, audioUrl, directAudioDownloadUrl, downloadAudioFile, isAudioSaved, loadQuran, loadTafsir, reciters, removeAudio, saveAudio, savedAudioBlobUrl, type QSurah } from '@/lib/quran-data'
 import { shareVerseImage } from '@/lib/share-image'
 
 type QuranSettings = { fontSize: number; lineHeight: number; reciter: string; playbackRate: number }
@@ -13,19 +13,9 @@ type BookmarkItem = { key: string; type: 'ayah' | 'surah'; surah: number; surahN
 type Entry = { surah: QSurah; ayah: QSurah['ayahs'][number] }
 
 const defaultSettings: QuranSettings = { fontSize: 28, lineHeight: 2.4, reciter: 'mishaari_raashid_al_3afaasee', playbackRate: 1 }
-const reciters: Reciter[] & { label: string }[] = [
-  { value: 'mishaari_raashid_al_3afaasee', label: 'مشاري راشد العفاسي', source: 'quranicaudio' },
-  { value: 'abdul_basit_murattal', label: 'عبد الباسط عبد الصمد', source: 'quranicaudio' },
-  { value: 'yasser_ad-dussary', label: 'ياسر الدوسري', source: 'quranicaudio' },
-  { value: 'minshawi', label: 'محمد صديق المنشاوي', source: 'mp3quran' },
-  { value: 'husr', label: 'محمود خليل الحصري', source: 'mp3quran' },
-  { value: 'maher_al_muaiqly', label: 'ماهر المعيقلي', source: 'mp3quran', audioBaseUrl: 'https://cdn.mp3quran.net/audio/maher-muaiqly/r1/' },
-  { value: 'khalid_al_jalil', label: 'خالد الجليل', source: 'mp3quran', audioBaseUrl: 'https://cdn.mp3quran.net/audio/khalid-jalil/r1/' },
-] as (Reciter & { label: string })[]
 const BASMALA = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ'
 const toIndic = (n: number) => String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)])
 const normAr = (t: string) => t.replace(/[\u064B-\u065F\u0670\u0640\u06D6-\u06ED]/g, '').replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647').replace(/\u0649/g, '\u064A')
-const audioFilenamePart = (t: string) => t.replace(/[\u064B-\u065F\u0670\u0640\u06D6-\u06ED]/g, '').replace(/ٱ/g, 'ا').replace(/[<>:"/\\|?*]/g, ' ').replace(/\s+/g, ' ').trim()
 const btn = 'inline-flex items-center gap-2 rounded-full border border-[#a5823d] px-4 py-2 text-sm font-bold text-[#557165] disabled:opacity-50'
 
 function Reader() {
@@ -45,7 +35,7 @@ function Reader() {
   const [saved, setSaved] = useState(false)
   const [dl, setDl] = useState<number | null>(null)
   const [savingFile, setSavingFile] = useState(false)
-  const [fileError, setFileError] = useState('')
+  const [fileMessage, setFileMessage] = useState<{ url: string; text: string; fallback?: string; error?: true } | null>(null)
   const [msg, setMsg] = useState('')
   const [jump, setJump] = useState('')
   const [showIndex, setShowIndex] = useState(false)
@@ -122,12 +112,12 @@ function Reader() {
   }
   const saveFile = async () => {
     if (!mainSurah || !url || savingFile) return
-    const surahName = audioFilenamePart(mainSurah.name).replace(/^سورة\s+/, '')
-    setSavingFile(true); setFileError('')
+    setSavingFile(true); setFileMessage(null)
     try {
-      await downloadAudioFile(url, `${surahName} - ${audioFilenamePart(reciter.label)}.mp3`)
+      await downloadAudioFile(url, audioFilename(mainSurah.name, reciter.label), reciter.value, mainSurah.number)
+      setFileMessage({ url, text: 'تابع تقدّم الملف من تنزيلات المتصفح.', fallback: navigator.onLine ? directAudioDownloadUrl(reciter, mainSurah.number) ?? undefined : undefined })
     } catch {
-      setFileError('تعذر تنزيل ملف MP3، تأكد من الاتصال وحاول مرة أخرى')
+      setFileMessage({ url, text: 'التلاوة غير محفوظة. اتصل بالإنترنت لتنزيل الملف.', error: true })
     } finally {
       setSavingFile(false)
     }
@@ -167,7 +157,7 @@ function Reader() {
         <label className="grid gap-2 font-bold text-[#183d35]">حجم الخط: {settings.fontSize}px<input type="range" min="20" max="44" value={settings.fontSize} onChange={(e) => upd({ fontSize: Number(e.target.value) })} /></label>
         <label className="grid gap-2 font-bold text-[#183d35]">تباعد الأسطر: {settings.lineHeight}<input type="range" min="1.8" max="3.4" step="0.1" value={settings.lineHeight} onChange={(e) => upd({ lineHeight: Number(e.target.value) })} /></label>
         <label className="grid gap-2 font-bold text-[#183d35]">سرعة التلاوة: {settings.playbackRate}x<input type="range" min="0.5" max="1.5" step="0.25" value={settings.playbackRate} onChange={(e) => upd({ playbackRate: Number(e.target.value) })} /></label>
-        <label className="grid gap-2 font-bold text-[#183d35]">القارئ<select value={settings.reciter} onChange={(e) => upd({ reciter: e.target.value })} className="rounded-xl border border-[#d8b66c] bg-white p-2">{reciters.map((r) => <option key={r.value} value={r.value}>{(r as Reciter & { label: string }).label}</option>)}</select></label>
+        <label className="grid gap-2 font-bold text-[#183d35]">القارئ<select value={settings.reciter} onChange={(e) => upd({ reciter: e.target.value })} className="rounded-xl border border-[#d8b66c] bg-white p-2">{reciters.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}</select></label>
       </div>}
       {showBookmarks && <section className="mx-auto mt-4 max-w-2xl rounded-2xl border border-[#d8b66c] bg-[#fffdf8] p-4 text-right"><h2 className="font-bold text-[#183d35]">علاماتك المحفوظة</h2>{bookmarks.length === 0 ? <p className="mt-3 text-sm text-[#557165]">اضغط على أي آية ثم «حفظ علامة».</p> : <div className="mt-3 grid gap-2">{bookmarks.map((b) => <button key={b.key} onClick={() => { go(b.page || (b.ayah ? surahs[b.surah - 1].ayahs[b.ayah - 1].page : surahStartPage(b.surah))); setShowBookmarks(false) }} className="rounded-xl border border-[#d8b66c]/50 p-3 text-right text-sm"><strong>{b.surahName}</strong>{b.ayah ? ` — الآية ${b.ayah}` : ' — السورة كاملة'}{b.text && <span className="mt-1 block truncate text-[#557165]">{b.text}</span>}</button>)}</div>}</section>}
 
@@ -205,7 +195,9 @@ function Reader() {
         <button onClick={() => go(page + 1)} disabled={page >= 604} className="rounded-full border border-[#d8b66c] p-3 disabled:opacity-40" aria-label="الصفحة التالية"><ChevronLeft aria-hidden="true" /></button>
       </div>
       {msg && <p className="mt-3 text-center text-sm text-[#557165]" role="status">{msg}</p>}
-      {fileError && <p className="mt-3 text-center text-sm text-red-700" role="status">{fileError}</p>}
+      {fileMessage?.url === url && <p className={`mt-3 text-center text-sm ${fileMessage.error ? 'text-red-700' : 'text-[#557165]'}`} role="status">
+        {fileMessage.text}{fileMessage.fallback && <> لو التنزيل ماكملش، <a className="underline" href={fileMessage.fallback}>نزّل من المصدر مباشرةً</a>. الملف هيظهر برقم السورة بدل اسمها.</>}
+      </p>}
       {audioSrc && <audio ref={audioRef} className="mx-auto mt-4 w-full max-w-2xl" controls autoPlay src={audioSrc}>متصفحك لا يدعم تشغيل الصوت.</audio>}
       <p className="mt-4 text-center text-xs text-[#718878]"><BookOpen className="mr-1 inline size-3" aria-hidden="true" />اسحب يمينًا أو يسارًا لتقليب الصفحات. المصحف والتفسير يعملان بدون إنترنت.</p>
     </main>
